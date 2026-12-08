@@ -233,7 +233,7 @@
                 "selectOptions": [
                     {
                         "label": "Completed",
-                        "value": "COMPLETED"
+                        "value": "COMPLETED" 
                     },
                     {
                         "label": "Started",
@@ -254,6 +254,10 @@
 					{
                         "label": "Processed",
                         "value": "PROCESSED"
+                    },
+					{
+                        "label": "AXF_FAILED",
+                        "value": "AXF_FAILED"
                     }
                 ],
                 "isMulti": true

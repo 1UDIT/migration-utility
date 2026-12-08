@@ -14,6 +14,14 @@ import { useSelector } from "react-redux";
 import type { RootState } from "@/Redux/Store";
 import { FaCircle } from "react-icons/fa";
 
+const RETRY_STATUSES = new Set(["FAILED", "PARTIAL", "PROCESSED"]);
+const AXF_RETRY_STATUSES = new Set(["COMPLETED","PARTIAL", "FAILED","PROCESSED"]);
+
+const canRetry = (
+    rows: Array<{ status?: string }>,
+    allowedStatuses: ReadonlySet<string>
+) => rows.length > 0 && rows.every(({ status }) => status !== undefined && allowedStatuses.has(status));
+
 interface props {
     MENU_ID: any
     Rescheduled: any,
@@ -33,14 +41,14 @@ export default function ContextRight({ MENU_ID, Rescheduled, refetch, setResched
     const disableItem = hasOnline && hasOffline || hasMT.length > 0;
     // console.log(disableItem, "Disable Item", hasMT)
 
-    const runRuleProcesApi = useCallback(async (e: any) => {
+    const runRetryApi = useCallback(async (endpoint: "/uuids/afxRetry" | "/uuids/reshedulerulejobs") => {
         const body = {
             "filter": Rescheduled
         }
         // console.log(Rescheduled, "Schedualar")
         await axios({
             method: 'post',
-            url: `http://${ipAddress}:${apiPort}/uuids/reshedulerulejobs`,
+            url: `http://${ipAddress}:${apiPort}${endpoint}`,
             data: body,
         }).then(response => {
             toast(
@@ -59,7 +67,7 @@ export default function ContextRight({ MENU_ID, Rescheduled, refetch, setResched
             });
             contextMenu.hideAll();
         });
-    }, [Rescheduled])
+    }, [Rescheduled, ipAddress, apiPort, queryClient, SetMultipleRowsSelection]);
 
     const updateOnlineStatus = useCallback(async (e: any) => {
         const formattedData = Rescheduled.map((item: any) => ({
@@ -94,25 +102,20 @@ export default function ContextRight({ MENU_ID, Rescheduled, refetch, setResched
             });
     }, [Rescheduled]);
 
-    const ALLOWED_RETRY_STATUSES = [
-        "FAILED",
-        "PARTIAL",
-        "PROCESSED"
-    ];
-
-
-    const isretryDisabled =
-        !Rescheduled?.length ||
-        Rescheduled.some(
-            (row: any) => !ALLOWED_RETRY_STATUSES.includes(row.status)
-        );
+    const isAxfRetryDisabled = !canRetry(Rescheduled, AXF_RETRY_STATUSES);
+    const isRetryDisabled = !canRetry(Rescheduled, RETRY_STATUSES);
 
     // console.log(Rescheduled, "Rescheduled", hasOnline)
 
     return (
         <Menu id={MENU_ID} className="font-medium">
-            <Item onClick={(e) => { runRuleProcesApi(e) }}
-                disabled={isretryDisabled}
+            <Item onClick={() => runRetryApi("/uuids/afxRetry")}
+                disabled={isAxfRetryDisabled}
+            >
+                <MdRestore className="mr-2" />     AXF-Retry
+            </Item>
+            <Item onClick={() => runRetryApi("/uuids/reshedulerulejobs")}
+                disabled={isRetryDisabled}
             >
                 <MdRestore className="mr-2" />     Retry
             </Item>
