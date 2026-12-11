@@ -7,13 +7,11 @@ import {
     SidebarFooter,
     SidebarGroup,
     SidebarGroupContent,
-    SidebarGroupLabel,
     SidebarHeader,
     SidebarInset,
     SidebarMenu,
     SidebarMenuButton,
     SidebarMenuItem,
-    SidebarMenuSub,
     SidebarProvider,
     SidebarTrigger,
 } from "@/components/ui/sidebar";
@@ -32,24 +30,38 @@ import { NavLink, useLocation, useNavigate } from "react-router";
 import { Button } from "../ui/button";
 import { useQueryClient } from "@tanstack/react-query";
 import { saveAs } from "file-saver";
-import {
-    Dialog,
-    DialogClose,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from "@/components/ui/dialog"
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Label } from "@/components/ui/label";
-
 import { fetchData } from "@/Pages/Object_Details/HandleApiCall/Apicall";
 import FetchColumnDetail from "../Column/FetchColumnDetail";
+import DownloadReportDialog, { type DownloadChoice } from "./DownloadReportDialog";
 import { DropdownMenu, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import { ChevronUp, User2 } from "lucide-react";
 import { DropdownMenuContent, DropdownMenuItem } from "@radix-ui/react-dropdown-menu";
 const basePath = import.meta.env.BASE_URL;
+
+type MigrationDetailsResponse = {
+    count?: number;
+    details?: Record<string, unknown>[];
+    detail?: string;
+};
+
+async function fetchMigrationPage(apiBase: string, state: string, page: number) {
+    const params = new URLSearchParams({ state, page: String(page), limit: "250" });
+    const response = await fetch(`${apiBase}/uuids/migration-details?${params}`);
+    const result = await response.json() as MigrationDetailsResponse;
+    if (!response.ok) {
+        throw new Error(result.detail || `Migration details failed (HTTP ${response.status})`);
+    }
+    return result;
+}
+
+async function fetchMigrationDetails(apiBase: string, state: "COMPLETED" | "FAILED") {
+    const first = await fetchMigrationPage(apiBase, state, 1);
+    const pageCount = Math.max(1, Math.ceil(Number(first.count || 0) / 250));
+    const remaining = await Promise.all(
+        Array.from({ length: pageCount - 1 }, (_, index) => fetchMigrationPage(apiBase, state, index + 2))
+    );
+    return [first, ...remaining].flatMap((result) => result.details || []);
+}
 
 const items = [
     {
@@ -90,13 +102,12 @@ export function DefaultLayout({ children }: AppSidebarProps) {
     const queryClient = useQueryClient();
     const Body = useSelector((state: RootState) => state.tableDownClick.paginationStore);
     const location = useLocation();
-    const [XLSX, setXLSX] = useState<typeof import("xlsx") | null>(null);
     const { Downloadbtn, siteName } = FetchColumnDetail();
     const ipAddress = useSelector((state: RootState) => state.tableDownClick.ipAddressStore);
     const apiPort = useSelector((state: RootState) => state.tableDownClick.apiPort);
     const reportType = useSelector((state: RootState) => state.tableDownClick.reportType);
     const [open, setOpen] = useState<boolean>(false);
-    const [downloadChoice, setDownloadChoice] = useState<"OBJECT_LIST" | "CHECKSUM" | "Report">("OBJECT_LIST");
+    const [downloadChoice, setDownloadChoice] = useState<DownloadChoice>("OBJECT_LIST");
     const navigate = useNavigate();
     const userName = useSelector((state: RootState) => state.tableDownClick.user_Name);
 
@@ -123,13 +134,6 @@ export function DefaultLayout({ children }: AppSidebarProps) {
         }
     }
 
-    useEffect(() => {
-        (async () => {
-            const xlsxModule = await import("xlsx");
-            setXLSX(xlsxModule);
-        })();
-    }, []);
-
     const getFileNameFromDisposition = (cd: string | null, fallback: string) => {
         if (!cd) return fallback;
         const m = /filename\*?=(?:UTF-8'')?"?([^"]+)"?/i.exec(cd);
@@ -139,14 +143,41 @@ export function DefaultLayout({ children }: AppSidebarProps) {
     const DownloadReport = useCallback(async (nameUrl: string) => {
         // console.log("downloadChoice", downloadChoice)
         try {
-            if (downloadChoice === "OBJECT_LIST") {
+            if (["OBJECT_LIST", "UUID_DETAIL", "MIGRATED_COUNT", "FAILED_COUNT"].includes(downloadChoice)) {
 
-                const ReportsColumn = nameUrl === "Object List" ? [...Downloadbtn?.Objectlist] : [...Downloadbtn?.UUID];
+                const ReportsColumn = nameUrl === "Object List"
+                    ? [...Downloadbtn?.Objectlist]
+                    : downloadChoice === "MIGRATED_COUNT"
+                        ? [
+                            { header: "UUID", dataKey: "UUID", Order: 1 },
+                            { header: "Migration State", dataKey: "migrationState", Order: 2 },
+                            { header: "Media Name", dataKey: "mediaName", Order: 3 },
+                            { header: "Media Type", dataKey: "mediaType", Order: 4 },
+                            { header: "Total Object Count", dataKey: "totalObjectCount", Order: 5 },
+                            { header: "Migrated Object Count", dataKey: "migratedObjectCount", Order: 6 },
+                            { header: "Progress (%)", dataKey: "migrationCountProgressPercent", Order: 7 },
+                            { header: "Start Date", dataKey: "startDate", Order: 8 },
+                            { header: "End Date", dataKey: "endDate", Order: 9 },
+                            { header: "Remarks", dataKey: "remarks", Order: 10 },
+                        ]
+                        : downloadChoice === "FAILED_COUNT"
+                            ? [
+                                { header: "UUID", dataKey: "UUID", Order: 1 },
+                                { header: "Migration State", dataKey: "migrationState", Order: 2 },
+                                { header: "Media Name", dataKey: "mediaName", Order: 3 },
+                                { header: "Media Type", dataKey: "mediaType", Order: 4 },
+                                { header: "Total Object Count", dataKey: "totalObjectCount", Order: 5 },
+                                { header: "Failed Object Count", dataKey: "failedObjectCount", Order: 6 },
+                                { header: "Progress (%)", dataKey: "migrationCountProgressPercent", Order: 7 },
+                                { header: "Start Date", dataKey: "startDate", Order: 8 },
+                                { header: "End Date", dataKey: "endDate", Order: 9 },
+                                { header: "Remarks", dataKey: "remarks", Order: 10 },
+                            ]
+                            : [...Downloadbtn?.UUID];
                 console.log("📥 Generating report...", nameUrl,);
 
                 // Ensure XLSX is loaded
-                const xlsx = XLSX ?? (await import("xlsx"));
-                if (!XLSX) setXLSX(xlsx);
+                const xlsx = await import("xlsx");
 
                 if (!Array.isArray(ReportsColumn) || ReportsColumn.length === 0) {
                     console.error("No columns found in config.json → `columns` missing/empty.");
@@ -155,23 +186,38 @@ export function DefaultLayout({ children }: AppSidebarProps) {
 
 
                 // Fetch “all” data with a stable key; your fetcher can ignore pageSize
-                const response = await queryClient.fetchQuery({
-                    queryKey: ["uuidData", "all", Body],
-                    queryFn: async ({ signal }) => {
-                        const endpoint = `http://${ipAddress}:${apiPort}/${nameUrl === 'Object List' ? "objects" : "uuids"}?page=0&limit=0`;
-                        return fetchData(endpoint, "POST", Body, signal);
-                    },
-                    staleTime: 0,
-                });
+                let payload: any[] = [];
+                const isMigrationCountReport = downloadChoice === "MIGRATED_COUNT" || downloadChoice === "FAILED_COUNT";
 
-                // Normalise payload: accept {data:[...]} or plain array
-                const payload = Array.isArray(response)
-                    ? response
-                    : Array.isArray(response?.data)
-                        ? response.data
-                        : Array.isArray(response?.data?.data)
-                            ? response.data.data
-                            : [];
+                if (isMigrationCountReport) {
+                    const migrationState = downloadChoice === "MIGRATED_COUNT" ? "COMPLETED" : "FAILED";
+                    payload = await fetchMigrationDetails(
+                        `http://${ipAddress}:${apiPort}`,
+                        migrationState
+                    );
+
+                    const countKey = downloadChoice === "MIGRATED_COUNT"
+                        ? "migratedObjectCount"
+                        : "failedObjectCount";
+                    payload = payload.filter((item) => Number(item?.[countKey] || 0) > 0);
+                } else {
+                    const response = await queryClient.fetchQuery({
+                        queryKey: ["uuidData", "all", Body],
+                        queryFn: async ({ signal }) => {
+                            const endpoint = `http://${ipAddress}:${apiPort}/${nameUrl === 'Object List' ? "objects" : "uuids"}?page=0&limit=0`;
+                            return fetchData(endpoint, "POST", Body, signal);
+                        },
+                        staleTime: 0,
+                    });
+
+                    payload = Array.isArray(response)
+                        ? response
+                        : Array.isArray(response?.data)
+                            ? response.data
+                            : Array.isArray(response?.data?.data)
+                                ? response.data.data
+                                : [];
+                }
 
                 if (payload.length === 0) {
                     console.error("No data available to export.");
@@ -219,12 +265,20 @@ export function DefaultLayout({ children }: AppSidebarProps) {
                 const wb = xlsx.utils.book_new();
                 xlsx.utils.book_append_sheet(wb, ws, "Data Sheet");
 
-                const wbout = xlsx.write(wb, { bookType: "xlsx", type: "binary" });
-                const buf = new ArrayBuffer(wbout.length);
-                const view = new Uint8Array(buf);
-                for (let i = 0; i < wbout.length; i++) view[i] = wbout.charCodeAt(i) & 0xff;
+                const workbookData = xlsx.write(wb, { bookType: "xlsx", type: "array" });
 
-                saveAs(new Blob([buf], { type: "application/octet-stream" }), `${nameUrl === 'Object List' ? "objects" : "uuids"} Data Report_${today}.xlsx`);
+                const reportName = nameUrl === "Object List"
+                    ? "objects Data Report"
+                    : downloadChoice === "MIGRATED_COUNT"
+                        ? "UUID Migrated Object Count"
+                        : downloadChoice === "FAILED_COUNT"
+                            ? "UUID Failed Object Count"
+                            : "UUID Details";
+
+                saveAs(
+                    new Blob([workbookData], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
+                    `${reportName}_${today}.xlsx`
+                );
                 console.log("✅ Report generated");
                 return "Migration Data Report";
             }
@@ -281,26 +335,30 @@ export function DefaultLayout({ children }: AppSidebarProps) {
             console.error("❌ DownloadReport failed:", err);
             throw err; // ❌ IMPORTANT
         }
-    }, [Body, Downloadbtn, downloadChoice, siteName]);
+    }, [Body, Downloadbtn, apiPort, downloadChoice, ipAddress, queryClient, reportType, siteName]);
 
     const handleDialogDownload = useCallback(() => {
-        const choiceName = downloadChoice === "OBJECT_LIST" ? "Object List" : "CHECKSUM";
+        const choiceName = name === "Uuid List"
+            ? "Uuid List"
+            : downloadChoice === "OBJECT_LIST" ? "Object List" : "CHECKSUM";
 
         toast.promise(DownloadReport(choiceName), {
-            loading: downloadChoice === "OBJECT_LIST"
-                ? "Generating Object List XLSX..."
-                : "Downloading checksum report...",
+            loading: name === "Uuid List"
+                ? "Generating UUID XLSX report..."
+                : downloadChoice === "OBJECT_LIST"
+                    ? "Generating Object List XLSX..."
+                    : "Downloading checksum report...",
             success: (fileName) => `${fileName} downloaded`,
             error: (err) => err?.message || "❌ Report download failed",
         });
 
         setOpen(false);
-    }, [downloadChoice, DownloadReport]);
+    }, [downloadChoice, DownloadReport, name]);
 
     const signOut = useCallback(() => {
         sessionStorage.clear();
         navigate("/");
-    }, [])
+    }, [navigate])
 
 
     return (
@@ -402,14 +460,17 @@ export function DefaultLayout({ children }: AppSidebarProps) {
                             <Button
                                 disabled={name === 'Masstech List' || name === 'Running Instances'}
                                 onClick={() => {
-                                    name === "Report" || name === 'Uuid List' ? toast.promise(
+                                    name === "Report" ? toast.promise(
                                         DownloadReport(name),
                                         {
                                             loading: "Generating XLSX report...",
                                             success: (fileName) => `${fileName} downloaded`,
                                             error: (err) => err.message || "❌ Report download failed",
                                         }
-                                    ) : setOpen(true)
+                                    ) : (() => {
+                                        setDownloadChoice(name === "Uuid List" ? "UUID_DETAIL" : "OBJECT_LIST");
+                                        setOpen(true);
+                                    })()
                                 }}
                                 className="
                                     hidden md:block
@@ -429,60 +490,14 @@ export function DefaultLayout({ children }: AppSidebarProps) {
                 </SidebarInset>
             </SidebarProvider >
 
-            {open === true ? (
-                <Dialog onOpenChange={() => setOpen(!open)} open={open} modal={open}>
-                    <DialogContent>
-                        <DialogHeader className="pb-4">
-                            <DialogTitle className="text-white">Download</DialogTitle>
-                            <DialogDescription className="text-gray-300">
-                                Choose what you want to download.
-                            </DialogDescription>
-                        </DialogHeader>
-
-                        <div className="flex-1 overflow-auto">
-                            <RadioGroup
-                                value={downloadChoice}
-                                onValueChange={(v) => setDownloadChoice(v as any)}
-                                className="grid gap-3"
-                            >
-                                <div className="flex items-center gap-3 rounded-md border border-gray-600 p-3">
-                                    <RadioGroupItem value="OBJECT_LIST" id="opt-object" />
-                                    <Label htmlFor="opt-object" className="text-white cursor-pointer">
-                                        Object List (XLSX)
-                                    </Label>
-                                </div>
-                                <div className="flex items-center gap-3 rounded-md border border-gray-600 p-3">
-                                    <RadioGroupItem value="CHECKSUM" id="opt-checksum" />
-                                    <Label htmlFor="opt-checksum" className="text-white cursor-pointer">
-                                        Checksum Report
-                                    </Label>
-                                </div>
-                            </RadioGroup>
-                        </div>
-
-                        <DialogFooter className="sm:justify-center pt-2 gap-2">
-                            <Button
-                                type="button"
-                                size="lg"
-                                className="bg-[#007BFF] text-white rounded-md border border-black relative text-sm px-8 py-2 hover:bg-[#005aaf]"
-                                onClick={handleDialogDownload}
-                            >
-                                Download
-                            </Button>
-
-                            <DialogClose asChild>
-                                <Button
-                                    type="button"
-                                    size="lg"
-                                    className="bg-[#d94040] text-white rounded-md border border-black relative text-sm px-8 py-2"
-                                >
-                                    Close
-                                </Button>
-                            </DialogClose>
-                        </DialogFooter>
-                    </DialogContent>
-                </Dialog>
-            ) : null}
+            <DownloadReportDialog
+                open={open}
+                isUuidList={name === "Uuid List"}
+                choice={downloadChoice}
+                onChoiceChange={setDownloadChoice}
+                onDownload={handleDialogDownload}
+                onOpenChange={setOpen}
+            />
 
         </>
     )

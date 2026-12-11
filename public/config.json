@@ -600,6 +600,10 @@
 					{
                         "label": "DECODE_FAILED",
                         "value": "DECODE_FAILED"
+                    },
+					{
+                        "label": "ARCHIVE_TRIGGER_FAILED",
+                        "value": "ARCHIVE_TRIGGER_FAILED"
                     }
                 ],
                 "isMulti": true

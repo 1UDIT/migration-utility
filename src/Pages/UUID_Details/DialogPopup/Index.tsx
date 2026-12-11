@@ -215,6 +215,8 @@ export default function IndexPopup({ data, setOpenDialog }: IndexPopupProps) {
     placeholderData: (prev) => prev,
   });
 
+  console.log(listDetails, "listDetails");
+
   const normalizedRows = useMemo(
     () => normalizeData(listDetails?.data || [], data.mediaType),
     [listDetails, data.mediaType]
